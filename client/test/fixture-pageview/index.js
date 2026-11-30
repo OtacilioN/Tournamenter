@@ -17,6 +17,9 @@ module.exports = {
     `),
     );
   },
+  beforeValidation(page) {
+    return {...page, options: {...page.options, message: page.options.message?.trim() || 'Arena A'}};
+  },
   process(page, done) {
     done(null, { ...page, data: page.options.message || 'Arena A' });
   },

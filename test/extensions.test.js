@@ -29,6 +29,11 @@ test('an installed tournament plugin is active only for the selected event', asy
   assert.equal(standard.evaluateMethod, 'sum');
   assert.equal(standard.headerTeam, 'Team');
   const enabled = await start({...env, TOURNAMENTER_EXTENSIONS_JSON: JSON.stringify([installed])});
+  const slide = {module: 'fixture-pageview', options: {message: '  Court A  '}};
+  const [plainView, enabledView] = await Promise.all([plain, enabled].map(event =>
+    event.host.models.View.create({pages: [slide]})));
+  assert.equal(plainView.pages[0].options.message, '  Court A  ');
+  assert.equal(enabledView.pages[0].options.message, 'Court A');
   const ui = await (await enabled.get('/api/ui')).json();
   assert.ok(ui.menus.some(menu => menu.path === '/arena/rules'));
   assert.ok(ui.pageViews.some(view => view.module === 'fixture-pageview'));
@@ -53,6 +58,8 @@ test('an installed tournament plugin is active only for the selected event', asy
   hosts.delete(enabled.host);
   const disabled = await start({...env, TOURNAMENTER_EXTENSIONS_JSON: '[]'});
   await checkGeneric(disabled);
+  const [updatedView] = await disabled.host.models.View.update(enabledView.id, {pages: [slide]});
+  assert.equal(updatedView.pages[0].options.message, '  Court A  ');
   assert.equal((await disabled.host.models.Table.findOne(table.id)).evaluateMethod, 'arenaNet');
   assert.equal((await disabled.host.models.Scores.findOne({tableId: table.id})).scores[0].value, 12);
 });

@@ -1,6 +1,6 @@
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -132,8 +132,48 @@ function GroupMatch({ match }) {
     </div>
   );
 }
-function GroupBoard({ group, slice }) {
+function GroupBoard({ group, segment, rowLimit, matchLimit, setMatchCapacity }) {
+  const heading = useRef(null);
+  const states = [...new Set((group?.matches || []).map(match => match.state))].sort().join(' ');
+  useLayoutEffect(() => {
+    if (!heading.current || !states) return;
+    const header = heading.current;
+    const slide = header.closest('.pt-page');
+    const footer = document.querySelector('#wrapper footer');
+    function measure() {
+      const bounds = slide.getBoundingClientRect();
+      const scale = bounds.height / slide.offsetHeight;
+      if (!scale) return;
+      const bottom = Math.min(bounds.bottom, footer.getBoundingClientRect().top);
+      const available = (bottom - header.getBoundingClientRect().bottom) / scale;
+      // Match states have different fixed heights and margins in the projector theme.
+      // Measure each style on this board, including states only shown on later pages.
+      const cards = states.split(' ').map(state => {
+        const card = document.createElement('div');
+        card.className = 'match-item match-' + state;
+        return card;
+      });
+      header.after(...cards);
+      const largest = Math.max(...cards.map(card => card.offsetHeight + parseFloat(getComputedStyle(card).marginBottom)));
+      for (const card of cards) card.remove();
+      if (largest > 0) setMatchCapacity(Math.max(1, Math.floor(available / largest)));
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [slide, header, footer]) observer.observe(element);
+    window.addEventListener('resize', measure);
+    slide.addEventListener('animationend', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      slide.removeEventListener('animationend', measure);
+    };
+  }, [states, setMatchCapacity]);
   if (!group) return null;
+  function slice(rows, limit) {
+    const start = (segment % (Math.ceil(rows.length / limit) || 1)) * limit;
+    return rows.slice(start, start + limit);
+  }
   return (
     <div className="container">
       <div className="board no-space col-md-12" style={{ marginTop: 50 }}>
@@ -146,14 +186,14 @@ function GroupBoard({ group, slice }) {
               <h3>SCORES</h3>
             </div>
             <div className="table-pages">
-              <GroupStandings publicView rows={slice(group.table || [])} />
+              <GroupStandings publicView rows={slice(group.table || [], rowLimit)} />
             </div>
           </div>
           <div className="matches-board board col-md-5">
-            <div className="board-heading heading-orange">
+            <div className="board-heading heading-orange" ref={heading}>
               <h3>MATCHES</h3>
             </div>
-            {slice(group.matches || []).map((m) => (
+            {slice(group.matches || [], matchLimit).map((m) => (
               <GroupMatch key={m.id} match={m} />
             ))}
           </div>
@@ -199,7 +239,7 @@ function Scoreboard({ match }) {
     </>
   );
 }
-function Slide({ page, segment, rowLimit, segments, selectSegment, extensions }) {
+function Slide({ page, segment, rowLimit, matchLimit, setMatchCapacity, segments, selectSegment, extensions }) {
   const opts = page.options || {};
   const data = asList(page.data);
   const slice = (list) => list.slice(segment * rowLimit, (segment + 1) * rowLimit);
@@ -224,7 +264,10 @@ function Slide({ page, segment, rowLimit, segments, selectSegment, extensions })
       );
       break;
     case 'pageview-group':
-      content = <GroupBoard group={data[0]} slice={slice} />;
+      content = (
+        <GroupBoard group={data[0]} segment={segment} rowLimit={rowLimit} matchLimit={matchLimit}
+          setMatchCapacity={setMatchCapacity} />
+      );
       break;
     case 'pageview-live-match':
       content = <Scoreboard match={data[0]} />;
@@ -311,6 +354,7 @@ export default function Display({ id, name, extensions = [] }) {
   }, [status]);
   const [active, setActive] = useState(0);
   const [segment, setSegment] = useState(0);
+  const [matchCapacity, setMatchCapacity] = useState(1);
   const [height, setHeight] = useState(window.innerHeight);
   useEffect(() => {
     const resize = () => setHeight(window.innerHeight);
@@ -321,19 +365,19 @@ export default function Display({ id, name, extensions = [] }) {
   const index = active % (pages.length || 1);
   const page = pages[index];
   const rows = Math.max(1, Math.floor(Number(page?.options?.rows) || Math.max(5, (height - 320) / 35)));
-  const rowCount = ['pageview-table', 'pageview-group'].includes(page?.module)
-    ? Math.max(
-        0,
-        ...asList(page.data).map((t) =>
-          Math.max(t.scores?.length || 0, t.table?.length || 0, t.matches?.length || 0),
-        ),
-      )
-    : 0;
-  const segments = Math.max(1, Math.ceil(rowCount / rows));
+  const group = page?.module === 'pageview-group' ? asList(page.data)[0] : null;
+  const rowCount = page?.module === 'pageview-table'
+    ? Math.max(0, ...asList(page.data).map(table => table.scores?.length || 0))
+    : group?.table?.length || 0;
+  const matchCount = group?.matches?.length || 0;
+  const configuredMatchLimit = Number(page?.options?.rows) > 0 ? Math.max(3, Math.floor(rows / 2)) : Infinity;
+  const matchLimit = Math.min(matchCapacity, configuredMatchLimit);
+  const segments = Math.max(1, Math.ceil(rowCount / rows), Math.ceil(matchCount / matchLimit));
   const currentSegment = segment % segments;
+  const automaticDuration = Math.max(Math.min(rows, rowCount) * 400, Math.min(matchLimit, matchCount) * 500);
   const duration = page?.still
     ? (Number(page.still) * 1000) / segments
-    : Number(page?.options?.still) * 1000 || (rowCount ? Math.min(rows, rowCount) * 400 : 3000);
+    : Number(page?.options?.still) * 1000 || automaticDuration || 3000;
   useEffect(() => {
     if (!page || (pages.length < 2 && segments < 2)) return;
     const timer = setTimeout(
@@ -363,6 +407,8 @@ export default function Display({ id, name, extensions = [] }) {
               page={page}
               segment={currentSegment}
               rowLimit={rows}
+              matchLimit={matchLimit}
+              setMatchCapacity={setMatchCapacity}
               segments={segments}
               selectSegment={setSegment}
               extensions={extensions}

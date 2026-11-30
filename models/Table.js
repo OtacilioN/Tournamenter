@@ -576,7 +576,7 @@ function getMethodFor(source, registry = Table.evaluateMethods) {
   const { getQuickJSSync, shouldInterruptAfterDeadline } = require('quickjs-emscripten');
   return scores => {
     try {
-      return getQuickJSSync().evalCode('((scores) => {' + source + '\n})(' + JSON.stringify(scores) + ')', {
+      return getQuickJSSync().evalCode('(function(scores) {' + source + '\n})(' + JSON.stringify(scores) + ')', {
         memoryLimitBytes: 4 * 1024 * 1024,
         shouldInterrupt: shouldInterruptAfterDeadline(Date.now() + 25),
       });

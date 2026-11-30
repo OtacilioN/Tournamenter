@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { listen } = require('../../app');
@@ -182,4 +182,69 @@ test('render existing announcement, image, elimination bracket, group and live m
   await expect(page.locator('.team.left .team-score')).toHaveText('9');
   await page.goto(origin + '/views/view/nonexistent');
   await expect(page.getByText('Current Created Views')).toBeVisible();
+});
+
+test('two editors opening an unversioned score see the winning write and the conflict', async ({ page, browser }) => {
+  const file = join(directory, 'archived.db');
+  await writeFile(file, JSON.stringify({data: {
+    team: [{id: 1, name: 'Legacy'}], table: [{id: 1, name: 'Finals', columns: 2}],
+    scores: [{id: 1, teamId: '1', tableId: '1', scores: {1: {value: 6}}}],
+  }, counters: {}, schema: {}}));
+  const legacy = await listen({env: {HOST: '127.0.0.1', PORT: '0', DB_FOLDER: file}});
+  const second = await browser.newPage();
+  try {
+    const base = 'http://127.0.0.1:' + legacy.listener.address().port;
+    for (const [editor, score] of [[page, '12'], [second, '19']]) {
+      await editor.goto(base + '/tables/manage/1');
+      await editor.getByRole('button', { name: 'Edit Score 1 for Legacy' }).click();
+      await editor.getByRole('dialog').getByLabel('Score', {exact: true}).fill(score);
+    }
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await second.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(second.getByRole('dialog')).toContainText('This record changed');
+    const saved = await (await page.request.get(base + '/scores/1')).json();
+    expect(saved.scores).toEqual({0: {value: 12, data: {}}, 1: {value: 6}});
+    expect(saved.updatedAt).toBeTruthy();
+  } finally {
+    await second.close();
+    await legacy.close();
+  }
+});
+
+test('every match card fits on the projector and appears during rotation after resizing', async ({ page }) => {
+  const group = await host.models.Group.create({ name: 'Qualifiers' });
+  const home = await host.models.Team.create({ name: 'Home' });
+  const away = await host.models.Team.create({ name: 'Away' });
+  for (let score = 1; score <= 20; score++) {
+    await host.models.Match.create({ groupId: group.id, teamAId: home.id, teamBId: away.id,
+      state: 'ended', teamAScore: score, teamBScore: 0 });
+  }
+  const view = await host.models.View.create({ title: 'Projector', pages: [
+    { module: 'pageview-group', still: 2, options: { tables: group.id } },
+  ] });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(origin + '/views/view/' + view.id);
+  const cards = page.locator('.matches-board .match-item:visible');
+  await expect(cards.first()).toBeVisible();
+  for (const height of [1080, 900]) {
+    await page.setViewportSize({ width: 1920, height });
+    const seen = new Set();
+    await expect(async () => {
+      const current = await cards.evaluateAll(nodes => {
+        const bottom = Math.min(document.querySelector('.pt-page').getBoundingClientRect().bottom,
+          document.querySelector('footer').getBoundingClientRect().top);
+        return nodes.map(node => ({
+          score: Number(node.querySelector('.team-left .team-score').textContent),
+          fits: node.getBoundingClientRect().bottom <= bottom + 1,
+        }));
+      });
+      expect(current.length).toBeGreaterThan(0);
+      expect(current.length).toBeLessThan(20);
+      expect(current.every(card => card.fits)).toBe(true);
+      for (const card of current) seen.add(card.score);
+      expect(seen.size).toBe(20);
+    }).toPass({timeout: 9000, intervals: [200]});
+    await expect(page.getByRole('cell', { name: 'Home' })).toBeVisible();
+  }
 });

@@ -27,7 +27,7 @@ function result(promise, callback) {
   return promise;
 }
 
-function collection(definition, store) {
+function collection(definition, store, modules) {
   const attributes = structuredClone(Object.fromEntries(Object.entries(definition.attributes).filter(([, v]) => typeof v !== 'function')));
   class Record {
     constructor(fields) { Object.assign(this, fields); }
@@ -71,7 +71,8 @@ function collection(definition, store) {
   async function write(input, creating, criteria) {
     const values = prepare(input, creating);
     for (const hook of ['beforeValidate', creating ? 'beforeCreate' : 'beforeUpdate']) {
-      if (definition[hook]) await new Promise((resolve, reject) => definition[hook](values, err => err ? reject(err) : resolve()));
+      if (definition[hook]) await new Promise((resolve, reject) =>
+        definition[hook](values, err => err ? reject(err) : resolve(), modules));
     }
     if (creating) return hydrate(await store.create(name, values, criteria));
     return (await store.update(name, criteria, values)).map(hydrate);
@@ -95,7 +96,7 @@ function collection(definition, store) {
   };
 }
 
-async function openModels(config) {
+async function openModels(config, modules) {
   let store;
   switch (config.adapter) {
     case 'sails-memory': case 'memory': store = await openDisk(); break;
@@ -103,7 +104,7 @@ async function openModels(config) {
     case 'sails-mongo': case 'mongo': store = await openMongo(config.connection.url); break;
     default: throw new Error('Unknown DB_ADAPTER: ' + config.adapter);
   }
-  const models = Object.fromEntries(names.map(name => [name, collection(require('../models/' + name), store)]));
+  const models = Object.fromEntries(names.map(name => [name, collection(require('../models/' + name), store, modules)]));
   // Inherit built-ins and legacy process-wide registrations. Extensions that use
   // host.models.Table register their rules only for this event.
   models.Table.evaluateMethods = Object.create(models.Table.evaluateMethods);

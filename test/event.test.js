@@ -95,6 +95,14 @@ test('HTTP event lifecycle, session, ranking, public projection, stale score, CS
   assert.equal((await request('/scores/' + score.id,'PATCH',{updatedAt:score.updatedAt,scores:{}})).status,409);
   await json('/tables/' + table.id,'PATCH',{evaluateMethod:'return scores[0] * 3;'});
   assert.equal((await json('/tables/' + table.id)).scores[0].final,18);
+  const challenger = await json('/teams','POST',{name:'Argentina'});
+  await json('/scores','POST',{teamId:challenger.id,tableId:table.id,scores:{0:{value:4},1:{value:20}}});
+  await json('/tables/' + table.id,'PATCH',{evaluateMethod:'return Math.max.apply(null, arguments[0]);', viewColumns:2});
+  const rankingRows = table => table.scores.map(row => [row.team.name, row.final, row.rank]);
+  const expected = [['Argentina',20,1],['Brazil',6,2]];
+  assert.deepEqual(rankingRows(await json('/tables/' + table.id)), expected);
+  assert.deepEqual(rankingRows((await json('/views/find/' + view.id, 'GET', undefined, true)).pages[0].data[0]), expected);
+  assert.match(await (await request('/tables/' + table.id + '.csv')).text(), /Argentina,4,20,20/);
   const group = await json('/groups','POST',{name:'Pool A'});
   const match = await json('/matches','POST',{groupId:group.id,teamAId:team.id,state:'ended',teamAScore:2,teamBScore:1});
   assert.equal((await json('/matches/' + match.id)).teamA.name,'Brazil');
@@ -106,6 +114,35 @@ test('HTTP event lifecycle, session, ranking, public projection, stale score, CS
   assert.equal((await request('/teams')).status,401);
 });
 
+async function checkFirstScoreWrite(host, id, wasNull) {
+  const url = 'http://127.0.0.1:' + host.listener.address().port + '/scores/' + id;
+  const snapshot = await (await fetch(url)).json();
+  assert.equal(snapshot.updatedAt, wasNull ? null : undefined);
+  const write = (revision, value) => fetch(url, {method: 'PATCH', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({updatedAt: revision, scores: {...snapshot.scores, 0: {value}}})});
+  const responses = await Promise.all([write(null, 5), write(null, 9)]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  const winner = await responses.find(response => response.ok).json();
+  assert.ok(Number.isFinite(Date.parse(winner.updatedAt)));
+  assert.equal((await write(null, 13)).status, 409);
+  assert.deepEqual((await (await fetch(url)).json()).scores, winner.scores);
+  assert.deepEqual(winner.scores[1], {value: 16, data: {referee: 'A'}});
+  assert.equal((await write(winner.updatedAt, 11)).status, 200);
+  assert.equal((await write(winner.updatedAt, 12)).status, 409);
+}
+
+const oldScores = {tableId: '1', scores: {1: {value: 16, data: {referee: 'A'}}}};
+test('two first saves of an unversioned disk score cannot overwrite each other', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tournamenter-first-score-'));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const file = path.join(dir, 'event.db');
+  await fs.writeFile(file, JSON.stringify({data: {scores: [{...oldScores, id: 1}, {...oldScores, id: 2, updatedAt: null}]}, counters: {}, schema: {}}));
+  const host = await listen({env:{DB_FOLDER:file, PORT:'0', HOST:'127.0.0.1'}});
+  t.after(() => host.close());
+  await checkFirstScoreWrite(host, 1, false);
+  await checkFirstScoreWrite(host, 2, true);
+});
+
 test('MongoDB reads legacy ObjectIds and rejects concurrent stale writes',
   {skip: !process.env.TOURNAMENTER_TEST_MONGO_URL}, async t => {
     const { MongoClient, ObjectId } = require('mongodb');
@@ -115,13 +152,16 @@ test('MongoDB reads legacy ObjectIds and rejects concurrent stale writes',
     t.after(async () => { await client.db().dropDatabase(); await client.close(); });
     const id = new ObjectId();
     await client.db().collection('team').insertOne({_id:id, name:'Existing', updatedAt:new Date()});
-    const host = await createApplication({env:{DB_ADAPTER:'sails-mongo', DB_URL:uri.href}});
+    const host = await listen({env:{DB_ADAPTER:'sails-mongo', DB_URL:uri.href, PORT:'0', HOST:'127.0.0.1'}});
     t.after(() => host.close());
     const team = await host.models.Team.findOne(id.toHexString());
     assert.equal(team.name, 'Existing');
     const criteria = {id:team.id, updatedAt:team.updatedAt.toISOString()};
     const updated = await Promise.all(['one','two'].map(name => host.models.Team.update(criteria, {name})));
     assert.equal(updated.flat().length,1);
+    await client.db().collection('scores').insertMany([{...oldScores, _id: 1}, {...oldScores, _id: 2, updatedAt: null}]);
+    await checkFirstScoreWrite(host, 1, false);
+    await checkFirstScoreWrite(host, 2, true);
     const config = await host.models.Config.findOrCreate({id:'arena-sync'}, {id:'arena-sync', sync:false});
     assert.equal(config.sync,false);
     assert.equal((await host.models.Config.findOrCreate({id:'arena-sync'}, {id:'arena-sync', sync:true})).sync,false);

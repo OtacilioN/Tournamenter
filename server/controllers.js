@@ -38,9 +38,10 @@ function controllers(host) {
         const data = values(req);
         const criteria = { id: req.params.id || data.id };
         if (!criteria.id) throw invalid('Missing id');
-        if (data.updatedAt != null) criteria.updatedAt = data.updatedAt;
+        const conditional = Object.hasOwn(data, 'updatedAt');
+        if (conditional) criteria.updatedAt = data.updatedAt;
         const [row] = await model.update(criteria, data);
-        if (!row) throw data.updatedAt != null && await model.findOne(criteria.id) ? conflict() : missing();
+        if (!row) throw conditional && await model.findOne(criteria.id) ? conflict() : missing();
         res.json(row);
       },
       async destroy(req, res) {
@@ -97,7 +98,7 @@ function controllers(host) {
     const row = await host.models.Scores.findOne(id);
     if (!row) throw missing();
     const scores = { ...row.scores, [number]: { value: Number(value), data } };
-    const [saved] = await host.models.Scores.update({ id, updatedAt: row.updatedAt }, { scores });
+    const [saved] = await host.models.Scores.update({ id, updatedAt: row.updatedAt ?? null }, { scores });
     if (!saved) throw conflict();
     res.json(saved);
   };

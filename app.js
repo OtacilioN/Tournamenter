@@ -8,15 +8,15 @@ const { configureHTTP, registerRoutes } = require('./server/http');
 async function createApplication({ env = process.env, sessionStore } = {}) {
   const config = configuration(env);
   await getQuickJS();
-  const { models, close } = await openModels(config);
-  const host = { config, models, server: express(), helpers: {}, close };
+  const modules = require('./helpers/Modules')();
+  const { models, close } = await openModels(config, modules);
+  const host = { config, models, server: express(), helpers: { Modules: modules }, close };
   try {
     // The CommonJS extension API historically provides these process globals.
     global.app = host;
     global._ = require('lodash');
     global.async = require('async');
     global._TAG = tag => '[' + tag + ']';
-    host.helpers.Modules = require('./helpers/Modules')();
     host.helpers.isAuthenticated = (req, res, next) => {
       if (!config.password || req.session?.authentication === config.password) return next();
       if (req.accepts(['html','json']) === 'json') return res.status(401).json({error: 'Login required'});

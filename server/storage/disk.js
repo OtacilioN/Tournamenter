@@ -8,6 +8,8 @@ const timestamp = previous => new Date(Math.max(Date.now(), (Date.parse(previous
 
 function matches(row, criteria) {
   return Object.entries(criteria).every(([key, expected]) => {
+    // A null revision is the first-write precondition for unversioned legacy rows.
+    if (key === 'updatedAt' && expected === null) return row.updatedAt == null;
     const values = Array.isArray(expected) ? expected : [expected];
     return values.some(value => row[key] === value ||
       (row[key] != null && value != null && String(row[key]) === String(value)));

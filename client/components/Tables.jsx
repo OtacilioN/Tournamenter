@@ -52,7 +52,7 @@ function EditScore({ cell, store, close }) {
     const scores = { ...row.scores };
     if (value === '') delete scores[index];
     else scores[index] = { ...scores[index], value: Number(value), data: scores[index]?.data ?? {} };
-    await store.mutate(recordPath('scores', row.id), 'PATCH', { scores, updatedAt: row.updatedAt });
+    await store.mutate(recordPath('scores', row.id), 'PATCH', { scores, updatedAt: row.updatedAt ?? null });
   }
   return (
     <Modal title={title} close={close} save={save}>
