@@ -308,7 +308,7 @@ function generateTableDataInsideScores(table){
 		console.log('Table is empty!');
 
 	// Get evaluation method ('min', 'max', custom...)
-	var evalMethod = getMethodFor(table.evaluateMethod ?? Table.attributes.evaluateMethod.defaultsTo);
+	var evalMethod = getMethodFor(table.evaluateMethod ?? Table.attributes.evaluateMethod.defaultsTo, this.constructor.evaluateMethods);
 
 	// List of all the keys to sort
 	var keysToSort = ['final'];
@@ -435,7 +435,7 @@ function generateTableDataInsideScores(table){
 	Every function returned, should have a single param named 'scores'
 */
 // Save methods in this object
-Table.evaluateMethods = {};
+Table.evaluateMethods = Object.create(null);
 
 // Max method
 Table.evaluateMethods.max = function(){
@@ -565,10 +565,10 @@ Table.evaluateMethodsNames = {
 	Read on top (EVALUATE METHODS LOGIC) to know more about what
 	this is doing.
 */
-function getMethodFor(source) {
+function getMethodFor(source, registry = Table.evaluateMethods) {
   const stages = source.split('.').map(stage => stage.trim().split(':'));
-  if (stages.every(([name]) => Object.hasOwn(Table.evaluateMethods, name))) {
-    const methods = stages.map(([name, ...args]) => Table.evaluateMethods[name](...args));
+  if (stages.every(([name]) => typeof registry[name] === 'function')) {
+    const methods = stages.map(([name, ...args]) => registry[name](...args));
     return scores => methods.reduce((value, method) => method(value), scores);
   }
   // Custom formulas from existing events run in an isolated JS interpreter.

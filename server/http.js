@@ -2,6 +2,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
 const session = require('express-session');
+const keysIn = require('lodash/keysIn');
 const { resources } = require('./controllers');
 
 function configureHTTP(host, { sessionStore } = {}) {
@@ -59,7 +60,7 @@ function registerRoutes(host) {
   });
   server.get('/api/ui', (req, res) => res.json({
     appName: config.appName, version: config.version, menus: menu, pageViews,
-    evaluateMethodsNames: [...new Set([...Object.keys(host.models.Table.evaluateMethods), host.models.Table.attributes.evaluateMethod.defaultsTo])],
+    evaluateMethodsNames: [...new Set([...keysIn(host.models.Table.evaluateMethods), host.models.Table.attributes.evaluateMethod.defaultsTo])],
   }));
   server.get('/login', (req, res) => !config.password || req.session.authentication === config.password ? res.redirect('/') : html(req, res));
   server.post('/login', (req, res, next) => {

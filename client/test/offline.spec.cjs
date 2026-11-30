@@ -65,7 +65,7 @@ test('organize, score and project over a disconnected LAN, then reopen the event
   await edit(page, 'Location', 'Brazil', true);
   await page.getByRole('link', { name: 'Tables', exact: true }).click();
   await page.getByRole('button', { name: 'Create New Table' }).click();
-  await edit(page, 'Table name', 'Resgate');
+  await edit(page, 'Table name', 'Arena results');
   await page.getByRole('button', { name: 'Show Options' }).click();
   await edit(page, 'Score Columns', '2');
   await edit(page, 'Score Columns (View)', '1');
@@ -91,7 +91,7 @@ test('organize, score and project over a disconnected LAN, then reopen the event
   await edit(page, 'View title', 'Results');
   await page.getByText('New Page', { exact: true }).click();
   await page.getByRole('button', { name: 'Table View', exact: true }).click();
-  await edit(page, 'Table to show', 'Resgate', true);
+  await edit(page, 'Table to show', 'Arena results', true);
   const publicLink = await page.getByRole('link', { name: /^\/views\/view\// }).getAttribute('href');
   const publicContext = await browser.newContext();
   const viewer = await publicContext.newPage();

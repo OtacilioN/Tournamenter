@@ -48,9 +48,20 @@ The disk adapter reads the original sails-disk file format. Writes retain the ot
 
 ## Extensions
 
-The [OBR plugin](https://github.com/ivanseidel/tournamenter-obr) provides judging, OBR ranking methods and Olimpo integration. Build the React version of that plugin before starting the server with its directory in the extension list.
+Tournamenter starts with an empty extension list. The built-in teams, groups, matches, tables and displays are available in every event. Each organizer chooses the plugins for that event. Installing an extension places its package on the computer. Enabling it adds its path to the event server's startup configuration.
 
-An extension exports a CommonJS object. The host creates its models and controllers, calls `getAssets(host)` to register guards and serve local asset roots, then calls `initialize(host)` before the core routes. Extensions can contribute menus and replace the home route. Model reads and writes support promises, callbacks and `.exec(callback)`. Run one event per process when using extensions that depend on the legacy global app.
+The [arena example](client/test/fixture-pageview) is an installable CommonJS package with no dependencies. Its `package.json` supplies the plugin name and entry point. Its `index.js` contributes the **Arena rules** menu and route, an **Arena announcement** presentation and an `arenaNet` ranking method that subtracts the second score column from the first. A tournament can provide its own npm package in the same format and include its compiled assets for offline use.
+
+To try the example from a source checkout on macOS or Linux:
+
+```sh
+npm install --prefix "$HOME/tournament-plugins" "$PWD/client/test/fixture-pageview" --offline --no-audit --no-fund
+TOURNAMENTER_EXTENSIONS="$HOME/tournament-plugins/node_modules/fixture-pageview" npm start
+```
+
+Open **Arena rules** or select `arenaNet` in the table options. Stop the server and restart with `TOURNAMENTER_EXTENSIONS_JSON='[]'` to return to the built-in features. Teams, scores and plugin configuration stored in the event database survive this change. Re-enable the plugin to use its scoring rules and slides again. In TournamenterApp, install the package in the extension manager, select it for the desired server profile, then start that server.
+
+An extension exports a CommonJS object. The host creates its models and controllers, calls `getAssets(host)` to register guards and serve local asset roots, then calls `initialize(host)` before the core routes. Extensions can contribute menus and replace the home route. Register named ranking methods on `host.models.Table.evaluateMethods` during initialization. Each entry is a factory returning a function that accepts a row's score values. Model reads and writes support promises, callbacks and `.exec(callback)`. Run one event per process when using extensions that depend on legacy process globals.
 
 A presentation extension may provide `type: 'pageview'` and `client: { name, entry }`. Serve the ES module at the same-origin path named by `entry`. Its `Display` and optional `Configure` components receive React and the current page. The configuration editor can call `saveOptions`. The server-side `process(page, callback)` hook supplies the display data. See the [tested page extension](client/test/fixture-pageview/index.js).
 
@@ -58,7 +69,7 @@ A presentation extension may provide `type: 'pageview'` and `client: { name, ent
 
 `require('tournamenter').createApplication({ env, sessionStore })` initializes the Express request handler as `host.server`. It opens storage without binding a TCP port. The desktop CLI calls `listen()` around that handler. A future Vercel function can reuse the initialized application within an instance. Serve the exported client assets from the CDN and send the application paths and API requests to the handler.
 
-Use a persistent event database and a shared Express session store for hosted instances. Configure a stable session signing secret and organizer authentication. The local OBR volunteer credential file, in-memory sessions and interval-based synchronization need shared persistence and a scheduled job for an online edition. Vercel Functions use instance-local temporary storage. See [Vercel runtime storage](https://vercel.com/docs/functions/runtimes#file-system-support) and [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports).
+Use a persistent event database and a shared Express session store for hosted instances. Configure a stable session signing secret and organizer authentication. For each enabled extension, move credentials and other durable state into the appropriate shared store and run recurring synchronization in a scheduled job. Vercel Functions use instance-local temporary storage. See [Vercel runtime storage](https://vercel.com/docs/functions/runtimes#file-system-support) and [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports).
 
 ## Verification
 

@@ -104,6 +104,10 @@ async function openModels(config) {
     default: throw new Error('Unknown DB_ADAPTER: ' + config.adapter);
   }
   const models = Object.fromEntries(names.map(name => [name, collection(require('../models/' + name), store)]));
+  // Inherit built-ins and legacy process-wide registrations. Extensions that use
+  // host.models.Table register their rules only for this event.
+  models.Table.evaluateMethods = Object.create(models.Table.evaluateMethods);
+  models.Table._model.evaluateMethods = models.Table.evaluateMethods;
   return { models, close: store.close };
 }
 

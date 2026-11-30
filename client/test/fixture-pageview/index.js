@@ -1,7 +1,11 @@
 module.exports = {
-  type: 'pageview',
+  type: ['menu', 'pageview'],
+  menus: [{ name: 'Arena rules', path: '/arena/rules' }],
   client: { name: 'Arena announcement', entry: '/arena/display.mjs' },
   initialize(host) {
+    host.models.Table.evaluateMethods.arenaNet = () => ([points, penalties]) =>
+      Math.max(0, Number(points || 0) - Number(penalties || 0));
+    host.server.get('/arena/rules', (_req, res) => res.type('text').send('The arena deducts penalties from points.'));
     host.server.get('/arena/display.mjs', (_req, res) =>
       res.type('text/javascript').send(`
       export function Display({ React, page }) {

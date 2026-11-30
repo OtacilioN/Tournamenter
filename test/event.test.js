@@ -122,7 +122,7 @@ test('MongoDB reads legacy ObjectIds and rejects concurrent stale writes',
     const criteria = {id:team.id, updatedAt:team.updatedAt.toISOString()};
     const updated = await Promise.all(['one','two'].map(name => host.models.Team.update(criteria, {name})));
     assert.equal(updated.flat().length,1);
-    const config = await host.models.Config.findOrCreate({id:'obr-sync'}, {id:'obr-sync', sync:false});
+    const config = await host.models.Config.findOrCreate({id:'arena-sync'}, {id:'arena-sync', sync:false});
     assert.equal(config.sync,false);
-    assert.equal((await host.models.Config.findOrCreate({id:'obr-sync'}, {id:'obr-sync', sync:true})).sync,false);
+    assert.equal((await host.models.Config.findOrCreate({id:'arena-sync'}, {id:'arena-sync', sync:true})).sync,false);
   });
